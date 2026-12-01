@@ -1,0 +1,2 @@
+# Requires Python <= 3.13 (PyTorch wheels). Installed separately by install-python.ts.
+ultralytics>=8.3.4
