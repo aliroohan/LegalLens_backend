@@ -23,6 +23,7 @@ apiRouter.get('/health', (_req, res) => {
 // Mount modules
 apiRouter.use('/auth', authRoutes);
 apiRouter.use('/cases', caseRoutes);
+// Routers mounted at `/` must not apply Super Admin case-isolation as a blanket middleware.
 apiRouter.use('/', fileRoutes);
 apiRouter.use('/', forensicsRoutes);
 apiRouter.use('/', organizationRoutes);

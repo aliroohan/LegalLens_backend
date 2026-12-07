@@ -2,12 +2,11 @@ fastapi
 uvicorn[standard]
 python-multipart
 opencv-python-headless
-numpy
+numpy>=2.4.0
 Pillow
 scipy
 reportlab
 PyWavelets>=1.4
 scikit-learn
 google-cloud-vision
-ultralytics
 
