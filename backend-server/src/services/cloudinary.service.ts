@@ -91,12 +91,65 @@ export async function destroyCloudinaryAsset(options: {
   throw new Error(`Cloudinary destroy failed for ${options.publicId}: ${result.result || 'unknown'}`);
 }
 
+function signedDeliveryUrl(location: string): string {
+  try {
+    const url = new URL(location);
+    const parts = url.pathname.split('/').filter(Boolean);
+    const resourceIndex = parts.findIndex((part) => part === 'image' || part === 'video' || part === 'raw');
+    if (resourceIndex < 0) return location;
+
+    const resourceType = parts[resourceIndex] as CloudinaryResourceType;
+    const rest = parts.slice(resourceIndex + 1);
+    const deliveryType = rest[0] === 'upload' || rest[0] === 'authenticated' || rest[0] === 'private' ? rest[0] : 'upload';
+    const afterType = rest[0] === deliveryType ? rest.slice(1) : rest;
+    const withoutVersion = afterType[0] && /^v\d+$/.test(afterType[0]) ? afterType.slice(1) : afterType;
+    const lastSegment = withoutVersion[withoutVersion.length - 1] || '';
+    const format = lastSegment.match(/\.([a-z0-9]+)$/i)?.[1];
+    const publicId = withoutVersion.join('/').replace(/\.[a-z0-9]+$/i, '');
+    if (!publicId) return location;
+
+    return cloudinary.url(publicId, {
+      resource_type: resourceType,
+      type: deliveryType,
+      secure: true,
+      sign_url: true,
+      ...(format ? { format } : {})
+    });
+  } catch {
+    return location;
+  }
+}
+
+function storageReadError(): Error {
+  const err = new Error('The stored file could not be read.');
+  (err as { status?: number; code?: string }).status = 502;
+  (err as { status?: number; code?: string }).code = 'STORAGE_READ_FAILED';
+  return err;
+}
+
 export async function openStoredStream(location: string): Promise<NodeJS.ReadableStream> {
   if (isRemoteLocation(location)) {
-    const response = await axios.get(location, { responseType: 'stream', timeout: 30000 });
-    return response.data as NodeJS.ReadableStream;
+    const target = signedDeliveryUrl(location);
+    try {
+      const response = await axios.get(target, { responseType: 'stream', timeout: 30000 });
+      return response.data as NodeJS.ReadableStream;
+    } catch {
+      if (target !== location) {
+        try {
+          const response = await axios.get(location, { responseType: 'stream', timeout: 30000 });
+          return response.data as NodeJS.ReadableStream;
+        } catch {
+          throw storageReadError();
+        }
+      }
+      throw storageReadError();
+    }
   }
 
-  const { createReadStream } = await import('node:fs');
-  return createReadStream(location);
+  try {
+    const { createReadStream } = await import('node:fs');
+    return createReadStream(location);
+  } catch {
+    throw storageReadError();
+  }
 }
