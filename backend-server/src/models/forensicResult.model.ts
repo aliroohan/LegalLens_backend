@@ -14,9 +14,9 @@ export interface IForensicResultDocument extends Document {
     ela: ModuleResult;
     copyMove: ModuleResult;
     noise: ModuleResult;
-    splicing: ModuleResult;
     lighting: ModuleResult;
     deepfake: ModuleResult;
+    lightingShadow?: ModuleResult;
   };
   weightsApplied: Record<string, number>;
   errorMessage?: string;
@@ -61,9 +61,10 @@ const ForensicResultSchema = new Schema<IForensicResultDocument>(
       ela: { type: ModuleResultSchema, required: true },
       copyMove: { type: ModuleResultSchema, required: true },
       noise: { type: ModuleResultSchema, required: true },
-      splicing: { type: ModuleResultSchema, required: true },
       lighting: { type: ModuleResultSchema, required: true },
-      deepfake: { type: ModuleResultSchema, required: true }
+      deepfake: { type: ModuleResultSchema, required: true },
+      // Optional so results saved before this module existed still load
+      lightingShadow: { type: ModuleResultSchema }
     },
     weightsApplied: { type: Schema.Types.Mixed, default: {} },
     errorMessage: { type: String },
