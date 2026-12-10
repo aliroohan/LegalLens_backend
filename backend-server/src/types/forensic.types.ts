@@ -25,6 +25,7 @@ export interface IForensicResult {
     noise: ModuleResult;
     lighting: ModuleResult;
     deepfake: ModuleResult;
+    lightingShadow?: ModuleResult;
   };
   weightsApplied: Record<string, number>;
   errorMessage?: string;

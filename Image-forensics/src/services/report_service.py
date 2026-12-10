@@ -135,6 +135,7 @@ def generate_report(analysis_results: dict) -> bytes:
         ("noise", "Noise Pattern Analysis"),
         ("compression", "Compression Artifact Detection"),
         ("splicing", "Image Splicing Detection"),
+        ("lighting_shadow", "Lighting & Shadow Analysis"),
         ("metadata", "EXIF Metadata Analysis"),
     ]
 
@@ -153,6 +154,14 @@ def generate_report(analysis_results: dict) -> bytes:
         desc = section.get("description", "")
         if desc:
             elements.append(Paragraph(desc, styles["Normal"]))
+            elements.append(Spacer(1, 0.1 * inch))
+
+        # Inconclusive result (e.g. lighting & shadow with insufficient evidence)
+        if section.get("inconclusive"):
+            elements.append(Paragraph(
+                "<b>Result:</b> Inconclusive (insufficient evidence)",
+                styles["Normal"],
+            ))
             elements.append(Spacer(1, 0.1 * inch))
 
         # Confidence

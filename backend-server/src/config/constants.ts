@@ -157,7 +157,10 @@ export const AUTHENTICITY_LABELS = {
 
 export type AuthenticityLabel = typeof AUTHENTICITY_LABELS[keyof typeof AUTHENTICITY_LABELS];
 
-// Default fusion weights as per FR-4.7 (configurable)
+// Default fusion weights as per FR-4.7 (configurable).
+// Keys must match the module keys used in ForensicsService.computeFusionScore.
+// Weights are normalised at run time over the modules that return a score,
+// so an inconclusive lightingShadow result (null score) is simply skipped.
 export const DEFAULT_FORENSIC_WEIGHTS = {
   exif: 0.15,
   ela: 0.20,
@@ -165,7 +168,8 @@ export const DEFAULT_FORENSIC_WEIGHTS = {
   noise: 0.15,
   splicing: 0.10,
   lighting: 0.10,
-  deepfake: 0.20
+  deepfake: 0.20,
+  lightingShadow: 0.10
 };
 
 export const AUTHENTICITY_THRESHOLDS = {

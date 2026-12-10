@@ -9,7 +9,8 @@ export const retriggerAnalysisSchema = z.object({
       copyMove: z.number().min(0).max(1).optional(),
       noise: z.number().min(0).max(1).optional(),
       lighting: z.number().min(0).max(1).optional(),
-      deepfake: z.number().min(0).max(1).optional()
+      deepfake: z.number().min(0).max(1).optional(),
+      lightingShadow: z.number().min(0).max(1).optional()
     })
     .optional()
 });
