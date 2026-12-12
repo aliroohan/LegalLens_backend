@@ -92,10 +92,9 @@ export class ReportService {
     const uploaded = await uploadBuffer({
       buffer: pdf,
       folder: 'legallens/reports',
-      publicId: reportId,
+      publicId: `${reportId}.pdf`,
       resourceType: 'raw',
-      mimeType: 'application/pdf',
-      format: 'pdf'
+      mimeType: 'application/pdf'
     });
     const reportPath = uploaded.secure_url;
 

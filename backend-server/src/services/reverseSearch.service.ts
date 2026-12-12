@@ -45,7 +45,10 @@ export class ReverseSearchService {
     let status: 'completed' | 'no_matches_found' | 'failed' = 'no_matches_found';
     let message = 'No matching or visually similar external images were discovered across indexed sources.';
 
-    const targetUrl = imageUrl?.trim();
+    const storedUrl = [file.workingCopyPath, file.storagePath]
+      .find((candidate) => typeof candidate === 'string' && /^https?:\/\//i.test(candidate.trim()))
+      ?.trim();
+    const targetUrl = imageUrl?.trim() || storedUrl;
 
     try {
       if (!targetUrl) {

@@ -39,6 +39,9 @@ export class ReportController {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="legallens-${reportId}.pdf"`);
       const stream = await openStoredStream(report.reportPath as string);
+      stream.on('error', (err) => {
+        if (!res.headersSent) next(err);
+      });
       stream.pipe(res);
     } catch (error) {
       next(error);
