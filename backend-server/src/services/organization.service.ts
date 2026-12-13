@@ -340,7 +340,14 @@ export class OrganizationService {
    */
   static async addLawyerToOrg(
     orgId: string,
-    lawyerData: { email: string; name: string; barId: string; password?: string },
+    lawyerData: {
+      email: string;
+      name: string;
+      barId: string;
+      password?: string;
+      allocatedStorageBytes?: number;
+      monthlyForensicLimit?: number;
+    },
     orgAdminId: string,
     orgAdminEmail?: string
   ) {
@@ -371,6 +378,13 @@ export class OrganizationService {
       throw err;
     }
 
+    await this.assertMemberLimitsFit(
+      orgId,
+      null,
+      lawyerData.allocatedStorageBytes,
+      lawyerData.monthlyForensicLimit
+    );
+
     const tempPassword = lawyerData.password || crypto.randomBytes(6).toString('hex') + 'A1!';
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(tempPassword, salt);
@@ -387,9 +401,9 @@ export class OrganizationService {
       isIndependent: false,
       barId: lawyerData.barId.trim(),
       barIdStatus: BAR_ID_STATUS.PENDING, // Pending verification (FR-1.5)
-      allocatedStorageBytes: 0, // Uses org pooled storage
+      allocatedStorageBytes: lawyerData.allocatedStorageBytes || 0, // 0 = shares org pool
       usedStorageBytes: 0,
-      monthlyForensicLimit: 0,
+      monthlyForensicLimit: lawyerData.monthlyForensicLimit || 0,
       isActive: true
     });
 
@@ -403,7 +417,9 @@ export class OrganizationService {
       details: {
         orgId,
         lawyerEmail: lawyer.email,
-        barId: lawyer.barId
+        barId: lawyer.barId,
+        allocatedStorageBytes: lawyer.allocatedStorageBytes,
+        monthlyForensicLimit: lawyer.monthlyForensicLimit
       }
     });
 
@@ -432,7 +448,7 @@ export class OrganizationService {
    */
   static async listOrgLawyers(orgId: string) {
     return UserModel.find({ orgId, isActive: true })
-      .select('userId email name role barId barIdStatus lastActivityAt createdAt')
+      .select('userId email name role barId barIdStatus lastActivityAt createdAt allocatedStorageBytes usedStorageBytes monthlyForensicLimit currentMonthForensicRuns usageMonth')
       .sort({ createdAt: -1 })
       .lean();
   }
@@ -443,7 +459,14 @@ export class OrganizationService {
   static async updateOrgLawyer(
     orgId: string,
     lawyerId: string,
-    updates: { name?: string; barId?: string }
+    updates: {
+      name?: string;
+      barId?: string;
+      allocatedStorageBytes?: number;
+      monthlyForensicLimit?: number;
+    },
+    orgAdminId?: string,
+    orgAdminEmail?: string
   ) {
     const lawyer = await UserModel.findOne({ userId: lawyerId, orgId, isActive: true });
     if (!lawyer) {
@@ -451,6 +474,34 @@ export class OrganizationService {
       (err as any).code = 'LAWYER_NOT_FOUND';
       (err as any).status = 404;
       throw err;
+    }
+
+    if (updates.allocatedStorageBytes !== undefined || updates.monthlyForensicLimit !== undefined) {
+      await this.assertMemberLimitsFit(orgId, lawyerId, updates.allocatedStorageBytes, updates.monthlyForensicLimit);
+
+      if (updates.allocatedStorageBytes !== undefined) {
+        lawyer.allocatedStorageBytes = updates.allocatedStorageBytes;
+        await AuditService.logAction({
+          userId: orgAdminId || 'org-admin',
+          userEmail: orgAdminEmail,
+          action: 'STORAGE_ALLOCATION_CHANGE',
+          targetType: 'USER',
+          targetId: lawyerId,
+          details: { orgId, newAllocatedBytes: updates.allocatedStorageBytes }
+        });
+      }
+
+      if (updates.monthlyForensicLimit !== undefined) {
+        lawyer.monthlyForensicLimit = updates.monthlyForensicLimit;
+        await AuditService.logAction({
+          userId: orgAdminId || 'org-admin',
+          userEmail: orgAdminEmail,
+          action: 'FORENSIC_LIMIT_CHANGE',
+          targetType: 'USER',
+          targetId: lawyerId,
+          details: { orgId, newLimit: updates.monthlyForensicLimit }
+        });
+      }
     }
 
     if (updates.name) lawyer.name = updates.name.trim();
@@ -535,6 +586,21 @@ export class OrganizationService {
         (err as any).status = 413;
         throw err;
       }
+
+      const member = await UserModel.findOne({ userId: user.userId });
+      if (member && member.allocatedStorageBytes > 0 &&
+          member.usedStorageBytes + newBytesToUpload > member.allocatedStorageBytes) {
+        const remainingMb = Math.max(
+          0,
+          Math.floor((member.allocatedStorageBytes - member.usedStorageBytes) / (1024 * 1024))
+        );
+        const err = new Error(
+          `Your storage limit has been reached. Only ${remainingMb}MB remaining. Please contact your organization admin.`
+        );
+        (err as any).code = 'STORAGE_LIMIT_EXCEEDED';
+        (err as any).status = 413;
+        throw err;
+      }
     } else {
       // Independent lawyer storage (FR-9.6)
       const lawyer = await UserModel.findOne({ userId: user.userId });
@@ -569,12 +635,8 @@ export class OrganizationService {
         { orgId: user.orgId },
         { $inc: { usedStorageBytes: bytesAdded } }
       );
-    } else {
-      await UserModel.updateOne(
-        { userId: user.userId },
-        { $inc: { usedStorageBytes: bytesAdded } }
-      );
     }
+    await UserModel.updateOne({ userId: user.userId }, { $inc: { usedStorageBytes: bytesAdded } });
   }
 
   /**
@@ -589,12 +651,11 @@ export class OrganizationService {
         { orgId: user.orgId },
         { $inc: { usedStorageBytes: -Math.abs(bytesRemoved) } }
       );
-    } else {
-      await UserModel.updateOne(
-        { userId: user.userId },
-        { $inc: { usedStorageBytes: -Math.abs(bytesRemoved) } }
-      );
     }
+    // Clamp at 0: org members' uploads from before per-member tracking were never counted.
+    await UserModel.updateOne({ userId: user.userId }, [
+      { $set: { usedStorageBytes: { $max: [0, { $add: ['$usedStorageBytes', -Math.abs(bytesRemoved)] }] } } }
+    ]);
   }
 
   /**
@@ -623,6 +684,23 @@ export class OrganizationService {
           remainingRuns: 0,
           message: `Monthly forensic analysis limit of ${org.monthlyForensicLimit} runs reached for organization '${org.name}'. Runs will reset on the 1st of next month or when Super Admin increases the limit.`
         };
+      }
+
+      const member = await UserModel.findOne({ userId: user.userId });
+      if (member) {
+        if (member.usageMonth !== currentMonth) {
+          member.usageMonth = currentMonth;
+          member.currentMonthForensicRuns = 0;
+        }
+        if (member.monthlyForensicLimit > 0 && member.currentMonthForensicRuns >= member.monthlyForensicLimit) {
+          return {
+            allowed: false,
+            remainingRuns: 0,
+            message: `Your monthly forensic analysis limit of ${member.monthlyForensicLimit} runs has been reached. Runs will reset on the 1st of next month or when your organization admin increases your limit.`
+          };
+        }
+        member.currentMonthForensicRuns += 1;
+        await member.save();
       }
 
       org.currentMonthForensicRuns += 1;
@@ -662,6 +740,47 @@ export class OrganizationService {
   // ==========================================
   // HELPERS
   // ==========================================
+
+  /**
+   * Member limits are carved out of the org's own limits; 0 means "no personal cap, shares the org pool".
+   * Throws if giving these limits to `userId` would push the total assigned past the org's limits.
+   */
+  private static async assertMemberLimitsFit(
+    orgId: string,
+    userId: string | null,
+    storageBytes?: number,
+    forensicLimit?: number
+  ) {
+    const org = await OrganizationModel.findOne({ orgId });
+    if (!org) throw new Error('Organization not found.');
+    const others = await UserModel.find({ orgId, isActive: true, ...(userId ? { userId: { $ne: userId } } : {}) })
+      .select('allocatedStorageBytes monthlyForensicLimit')
+      .lean();
+
+    if (storageBytes) {
+      const given = others.reduce((sum, u) => sum + (u.allocatedStorageBytes || 0), 0);
+      const free = Math.max(0, org.allocatedStorageBytes - given);
+      if (storageBytes > free) {
+        const err = new Error(
+          `Only ${Math.floor(free / (1024 * 1024))}MB of the organization's storage is left to assign.`
+        );
+        (err as any).code = 'ORG_STORAGE_OVERALLOCATED';
+        (err as any).status = 400;
+        throw err;
+      }
+    }
+
+    if (forensicLimit) {
+      const given = others.reduce((sum, u) => sum + (u.monthlyForensicLimit || 0), 0);
+      const free = Math.max(0, org.monthlyForensicLimit - given);
+      if (forensicLimit > free) {
+        const err = new Error(`Only ${free} of the organization's monthly analysis runs are left to assign.`);
+        (err as any).code = 'ORG_FORENSIC_OVERALLOCATED';
+        (err as any).status = 400;
+        throw err;
+      }
+    }
+  }
 
   private static async checkAndResetOrgMonthlyUsage(org: IOrganizationDocument) {
     const currentMonth = this.getCurrentMonthKey();

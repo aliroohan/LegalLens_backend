@@ -23,7 +23,9 @@ export const registerOrgLawyerSchema = z.object({
   email: z.string().email('Invalid email address'),
   name: z.string().min(1, 'Lawyer name is required'),
   barId: z.string().min(1, 'Bar ID is required'),
-  password: z.string().min(6, 'Temporary password must be at least 6 characters long').optional()
+  password: z.string().min(6, 'Temporary password must be at least 6 characters long').optional(),
+  allocatedStorageBytes: z.number().int().min(0).optional(),
+  monthlyForensicLimit: z.number().int().min(0).optional()
 });
 
 export const loginSchema = z.object({

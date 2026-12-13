@@ -153,7 +153,13 @@ export class OrganizationController {
         return;
       }
 
-      const updated = await OrganizationService.updateOrgLawyer(orgId, lawyerId, req.body);
+      const updated = await OrganizationService.updateOrgLawyer(
+        orgId,
+        lawyerId,
+        req.body,
+        req.user!.userId,
+        req.user?.email
+      );
       sendSuccess(res, updated, 200);
     } catch (error) {
       next(error);

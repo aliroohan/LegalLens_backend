@@ -24,6 +24,13 @@ export const updateUserQuotasSchema = z.object({
   monthlyForensicLimit: z.number().int().min(0).optional()
 });
 
+export const updateOrgLawyerSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  barId: z.string().min(1).optional(),
+  allocatedStorageBytes: z.number().int().min(0).optional(),
+  monthlyForensicLimit: z.number().int().min(0).optional()
+});
+
 export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationSchema>;
 export type UpdateUserQuotasInput = z.infer<typeof updateUserQuotasSchema>;
