@@ -91,12 +91,20 @@ export async function destroyCloudinaryAsset(options: {
   throw new Error(`Cloudinary destroy failed for ${options.publicId}: ${result.result || 'unknown'}`);
 }
 
-function signedDeliveryUrl(location: string): string {
+interface CloudinaryAssetRef {
+  resourceType: CloudinaryResourceType;
+  deliveryType: string;
+  /** Public ID without the file extension. */
+  publicId: string;
+  format?: string;
+}
+
+function parseCloudinaryUrl(location: string): CloudinaryAssetRef | null {
   try {
     const url = new URL(location);
     const parts = url.pathname.split('/').filter(Boolean);
     const resourceIndex = parts.findIndex((part) => part === 'image' || part === 'video' || part === 'raw');
-    if (resourceIndex < 0) return location;
+    if (resourceIndex < 0) return null;
 
     const resourceType = parts[resourceIndex] as CloudinaryResourceType;
     const rest = parts.slice(resourceIndex + 1);
@@ -106,18 +114,36 @@ function signedDeliveryUrl(location: string): string {
     const lastSegment = withoutVersion[withoutVersion.length - 1] || '';
     const format = lastSegment.match(/\.([a-z0-9]+)$/i)?.[1];
     const publicId = withoutVersion.join('/').replace(/\.[a-z0-9]+$/i, '');
-    if (!publicId) return location;
-
-    return cloudinary.url(publicId, {
-      resource_type: resourceType,
-      type: deliveryType,
-      secure: true,
-      sign_url: true,
-      ...(format ? { format } : {})
-    });
+    if (!publicId) return null;
+    return { resourceType, deliveryType, publicId, format };
   } catch {
-    return location;
+    return null;
   }
+}
+
+function signedDeliveryUrl(asset: CloudinaryAssetRef): string {
+  return cloudinary.url(asset.publicId, {
+    resource_type: asset.resourceType,
+    type: asset.deliveryType,
+    secure: true,
+    sign_url: true,
+    ...(asset.format ? { format: asset.format } : {})
+  });
+}
+
+/**
+ * Download through Cloudinary's authenticated API instead of the CDN. This still works when the
+ * account blocks CDN delivery of a file type: free accounts block PDF and ZIP delivery by default
+ * ("deny or ACL failure"), which is what broke report downloads.
+ */
+function apiDownloadUrl(asset: CloudinaryAssetRef): string {
+  // Raw files keep their extension in the public ID; images and videos take it as the format.
+  const isRaw = asset.resourceType === 'raw';
+  const publicId = isRaw && asset.format ? `${asset.publicId}.${asset.format}` : asset.publicId;
+  return cloudinary.utils.private_download_url(publicId, isRaw ? '' : asset.format || '', {
+    resource_type: asset.resourceType,
+    type: asset.deliveryType
+  });
 }
 
 function storageReadError(): Error {
@@ -129,21 +155,19 @@ function storageReadError(): Error {
 
 export async function openStoredStream(location: string): Promise<NodeJS.ReadableStream> {
   if (isRemoteLocation(location)) {
-    const target = signedDeliveryUrl(location);
-    try {
-      const response = await axios.get(target, { responseType: 'stream', timeout: 30000 });
-      return response.data as NodeJS.ReadableStream;
-    } catch {
-      if (target !== location) {
-        try {
-          const response = await axios.get(location, { responseType: 'stream', timeout: 30000 });
-          return response.data as NodeJS.ReadableStream;
-        } catch {
-          throw storageReadError();
-        }
+    const asset = parseCloudinaryUrl(location);
+    const targets = asset
+      ? [signedDeliveryUrl(asset), location, ...(ENV.CLOUDINARY_API_SECRET ? [apiDownloadUrl(asset)] : [])]
+      : [location];
+    for (const target of new Set(targets)) {
+      try {
+        const response = await axios.get(target, { responseType: 'stream', timeout: 30000 });
+        return response.data as NodeJS.ReadableStream;
+      } catch {
+        // Try the next way of reaching the file.
       }
-      throw storageReadError();
     }
+    throw storageReadError();
   }
 
   try {

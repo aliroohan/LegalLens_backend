@@ -22,6 +22,9 @@ test('maps the Python analyses payload onto Node modules', () => {
   assert.equal(mapped.lighting.heatmapBase64, 'splice');
   assert.equal(mapped.deepfake.details?.sourceName, 'Compression Artifact Detection');
   assert.equal(mapped.deepfake.subScore, 0.3);
+  assert.equal(mapped.copyMove.details?.summary, 'No strong signs of manipulation.');
+  assert.equal(mapped.ela.details?.summary, 'Some signs of possible manipulation.');
+  assert.equal(mapped.lighting.details?.summary, 'Strong signs of manipulation.');
 });
 
 test('leaves modules not applicable when Python returns nothing', () => {

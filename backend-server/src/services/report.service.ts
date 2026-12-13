@@ -5,8 +5,10 @@ import { ForensicResultModel } from '../models/forensicResult.model.ts';
 import { ReportModel, type IReportDocument } from '../models/report.model.ts';
 import { AuditService } from './audit.service.ts';
 import { NotificationService } from './notification.service.ts';
-import { buildTextPdf } from '../utils/simplePdf.ts';
-import { uploadBuffer } from './cloudinary.service.ts';
+import { UserModel } from '../models/user.model.ts';
+import { buildCaseReportPdf } from '../utils/reportPdf.ts';
+import { readStoredBytes, uploadBuffer } from './cloudinary.service.ts';
+import { logger } from '../utils/logger.ts';
 
 export class ReportService {
   /**
@@ -75,20 +77,55 @@ export class ReportService {
       generatedBy: userId
     };
 
-    const pdfLines = [
-      `Case: ${caseData.caseName}`,
-      `Client: ${caseData.clientName}`,
-      `Matter: ${caseData.matterType}`,
-      `Status: ${caseData.status}`,
-      `Files: ${files.length}`,
-      `Analyzed images: ${summaryData.analyzedImagesCount}`,
-      '',
-      ...imageReports.flatMap((image) => [
-        `${image.filename} — ${image.authenticityLabel} (${image.fusionScore ?? 'n/a'})`,
-        `SHA-256: ${image.sha256Hash}`
-      ])
-    ];
-    const pdf = buildTextPdf(`LegalLens report — ${caseData.caseName}`, pdfLines);
+    // Original image bytes for the report; a file that cannot be read gets a placeholder in the PDF.
+    const imageFiles = files.filter((f) => f.fileCategory === 'image');
+    const imageBytes = await Promise.all(
+      imageFiles.map(async (f) => {
+        try {
+          return await readStoredBytes(f.storagePath);
+        } catch (error) {
+          logger.warn(`Report: could not read image ${f.fileId} for the PDF: ${(error as Error).message}`);
+          return null;
+        }
+      })
+    );
+    const author = await UserModel.findOne({ userId }).select('name email').lean();
+
+    const pdf = await buildCaseReportPdf({
+      reportId,
+      generatedAt: summaryData.generatedAt,
+      generatedBy: { name: author?.name, email: author?.email ?? userEmail },
+      caseInfo: {
+        caseId: caseData.caseId,
+        caseName: caseData.caseName,
+        clientName: caseData.clientName,
+        matterType: caseData.matterType,
+        status: caseData.status,
+        description: caseData.description
+      },
+      images: imageFiles.map((f, i) => {
+        const forensic = forensicResults.find((r) => r.fileId === f.fileId);
+        return {
+          filename: f.originalName,
+          mimeType: f.mimeType,
+          sizeBytes: f.sizeBytes,
+          sha256Hash: f.sha256Hash,
+          uploadedAt: f.uploadedAt,
+          analyzedAt: forensic?.analyzedAt ?? null,
+          fusionScore: forensic ? forensic.fusionScore : null,
+          authenticityLabel: forensic?.authenticityLabel || 'Pending Analysis',
+          modules: (forensic?.modules as any) ?? null,
+          weightsApplied: forensic?.weightsApplied ?? null,
+          imageBytes: imageBytes[i]
+        };
+      }),
+      documents: summaryData.documents.map((d) => ({
+        filename: d.filename,
+        sizeBytes: d.sizeBytes,
+        sha256Hash: d.sha256Hash,
+        uploadedAt: d.uploadedAt
+      }))
+    });
     const uploaded = await uploadBuffer({
       buffer: pdf,
       folder: 'legallens/reports',
