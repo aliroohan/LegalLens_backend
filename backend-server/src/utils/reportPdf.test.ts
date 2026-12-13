@@ -39,3 +39,18 @@ test('case report PDF is a real multi-page PDF document', async () => {
   // cover + summary + exhibit + documents + methodology
   assert.ok((pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length >= 5);
 });
+
+test('single-image report skips the case-wide summary', async () => {
+  const base = {
+    reportId: 'r-2',
+    generatedAt: new Date('2026-12-14T10:00:00Z'),
+    generatedBy: { name: 'Demo Admin' },
+    caseInfo: { caseId: 'case-1', caseName: 'Demo case' },
+    images: [{ filename: 'photo.jpg', fusionScore: 0.2, authenticityLabel: 'Authentic', modules: null }],
+    documents: []
+  };
+  const pages = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length;
+  const whole = await buildCaseReportPdf(base);
+  const single = await buildCaseReportPdf({ ...base, exhibitName: 'photo.jpg' });
+  assert.equal(pages(single), pages(whole) - 1);
+});

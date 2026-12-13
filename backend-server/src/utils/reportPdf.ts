@@ -79,6 +79,8 @@ export interface ReportInput {
   reportId: string;
   generatedAt: Date;
   generatedBy: { name?: string; email?: string };
+  /** Set when the report covers one image only; its file name is shown on the cover. */
+  exhibitName?: string;
   caseInfo: {
     caseId: string;
     caseName: string;
@@ -346,6 +348,10 @@ function cover(doc: Doc, input: ReportInput): void {
     .text('CONFIDENTIAL  ·  FORENSIC ANALYSIS REPORT', PAGE.margin, 150, { characterSpacing: 1.6 });
   doc.font('Helvetica-Bold').fontSize(30).fillColor(C.white)
     .text(clean(caseInfo.caseName), PAGE.margin, 170, { width: CONTENT_W, lineGap: 2 });
+  if (input.exhibitName) {
+    doc.font('Helvetica-Bold').fontSize(13).fillColor(C.white)
+      .text(`Exhibit: ${clean(input.exhibitName)}`, PAGE.margin, doc.y + 6, { width: CONTENT_W, lineBreak: false, ellipsis: true });
+  }
   doc.font('Helvetica').fontSize(11).fillColor(C.primaryTint)
     .text(`Prepared ${formatDate(input.generatedAt)}`, PAGE.margin, doc.y + 8);
 
@@ -358,6 +364,30 @@ function cover(doc: Doc, input: ReportInput): void {
     ['Prepared by', input.generatedBy.name || input.generatedBy.email || '—'],
     ['Report ID', input.reportId.slice(0, 8).toUpperCase()]
   ]);
+
+  // A single-image report goes straight to its exhibit; the case-wide numbers would only say "1".
+  if (input.exhibitName) {
+    const img = input.images[0];
+    if (img) {
+      const tone = labelTone(img.authenticityLabel);
+      const top = doc.y;
+      doc.roundedRect(PAGE.margin, top, CONTENT_W, 96, 10).fill(tone.bg);
+      doc.font('Helvetica-Bold').fontSize(8).fillColor(tone.fg)
+        .text('VERDICT AT A GLANCE', PAGE.margin + 18, top + 16, { characterSpacing: 1.2, lineBreak: false });
+      doc.font('Helvetica-Bold').fontSize(22).fillColor(tone.fg)
+        .text(img.authenticityLabel, PAGE.margin + 18, top + 32, { lineBreak: false });
+      doc.font('Helvetica-Bold').fontSize(22).fillColor(C.text)
+        .text(img.fusionScore === null ? '—' : img.fusionScore.toFixed(2), PAGE.margin + CONTENT_W - 118, top + 32, { width: 100, align: 'right', lineBreak: false });
+      doc.font('Helvetica').fontSize(9.5).fillColor(C.textSecondary)
+        .text(LABEL_MEANING[img.authenticityLabel] || 'This image has not been analysed yet.', PAGE.margin + 18, top + 66, { width: CONTENT_W - 36, lineBreak: false, ellipsis: true });
+      doc.y = top + 116;
+    }
+    if (caseInfo.description) {
+      subheading(doc, 'Case description');
+      paragraph(doc, caseInfo.description, { size: 10 });
+    }
+    return;
+  }
 
   // Headline numbers
   const analysed = input.images.filter((img) => img.fusionScore !== null);
@@ -762,9 +792,9 @@ export async function buildCaseReportPdf(input: ReportInput): Promise<Buffer> {
 
     try {
       cover(doc, input);
-      evidenceSummary(doc, input);
+      if (!input.exhibitName) evidenceSummary(doc, input);
       input.images.forEach((img, i) => imageSection(doc, img, i, pictures[i]!));
-      let sectionNo = 2;
+      let sectionNo = input.exhibitName ? 1 : 2;
       if (input.documents.length > 0) documentsSection(doc, input, sectionNo++);
       methodology(doc, input, sectionNo);
       footers(doc, input);

@@ -17,7 +17,9 @@ export class ReportService {
   static async generateCaseReportSummary(
     caseId: string,
     userId: string,
-    userEmail?: string
+    userEmail?: string,
+    /** Report on this one image only; omit for the whole case. */
+    fileId?: string
   ): Promise<{ reportId: string; reportPath: string; reportData: Record<string, unknown> }> {
     const caseData = await CaseModel.findOne({ caseId, isDeleted: false }).lean();
     if (!caseData) {
@@ -27,7 +29,15 @@ export class ReportService {
       throw err;
     }
 
-    const files = await FileModel.find({ caseId, isDeleted: false }).lean();
+    const caseFiles = await FileModel.find({ caseId, isDeleted: false }).lean();
+    const files = fileId ? caseFiles.filter((f) => f.fileId === fileId && f.fileCategory === 'image') : caseFiles;
+    if (fileId && files.length === 0) {
+      const err = new Error('The selected image was not found in this case.');
+      (err as any).status = 404;
+      (err as any).code = 'FILE_NOT_FOUND';
+      throw err;
+    }
+    const exhibitName = fileId ? files[0]!.originalName : undefined;
     const forensicResults = await ForensicResultModel.find({ caseId }).sort({ analyzedAt: -1 }).lean();
 
     // Map files with their latest forensic results
@@ -95,6 +105,7 @@ export class ReportService {
       reportId,
       generatedAt: summaryData.generatedAt,
       generatedBy: { name: author?.name, email: author?.email ?? userEmail },
+      exhibitName,
       caseInfo: {
         caseId: caseData.caseId,
         caseName: caseData.caseName,
@@ -141,7 +152,9 @@ export class ReportService {
       reportId,
       caseId,
       generatedBy: userId,
-      title: `Forensic Report - ${caseData.caseName}`,
+      title: exhibitName
+        ? `Forensic Report - ${caseData.caseName} - ${exhibitName}`
+        : `Forensic Report - ${caseData.caseName}`,
       summary: summaryData,
       reportPath
     });
@@ -151,7 +164,9 @@ export class ReportService {
       caseId,
       type: 'REPORT_READY',
       title: 'Case report ready',
-      message: `A report for '${caseData.caseName}' is ready to download.`
+      message: exhibitName
+        ? `A report for '${exhibitName}' in '${caseData.caseName}' is ready to download.`
+        : `A report for '${caseData.caseName}' is ready to download.`
     });
 
     // Audit report export (FR-7.1)
@@ -164,6 +179,7 @@ export class ReportService {
       caseId,
       details: {
         caseName: caseData.caseName,
+        ...(fileId ? { fileId, fileName: exhibitName } : {}),
         totalImagesAnalyzed: summaryData.analyzedImagesCount
       }
     });
