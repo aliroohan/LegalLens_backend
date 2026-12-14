@@ -21,7 +21,9 @@ export const ENV = {
   SMTP_FROM: process.env.SMTP_FROM || 'LegalLens <no-reply@legallens.local>',
   CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME || '',
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || '',
-  CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || ''
+  CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || '',
+  RAPIDAPI_KEY: process.env.RAPIDAPI_KEY || '',
+  RAPIDAPI_HOST: process.env.RAPIDAPI_HOST || 'reverse-image-search1.p.rapidapi.com'
 
   // NODE_ENV: process.env.NODE_ENV,
   // PORT: parseInt(process.env.PORT || '5000' , 10),
