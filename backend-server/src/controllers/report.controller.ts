@@ -12,7 +12,9 @@ export class ReportController {
       const userId = req.user!.userId;
       const userEmail = req.user?.email;
 
-      const report = await ReportService.generateCaseReportSummary(caseId, userId, userEmail);
+      // Optional: the selected image's ID, to report on that image only.
+      const fileId = typeof req.body?.fileId === 'string' && req.body.fileId ? req.body.fileId : undefined;
+      const report = await ReportService.generateCaseReportSummary(caseId, userId, userEmail, fileId);
       sendSuccess(res, report, 200);
     } catch (error) {
       next(error);

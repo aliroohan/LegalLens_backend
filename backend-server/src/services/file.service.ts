@@ -279,7 +279,7 @@ export class FileService {
     await file.save();
 
     // Release allocated storage back to organization/user
-    await OrganizationService.decrementUsedStorage(user, file.sizeBytes);
+    await OrganizationService.decrementUsedStorage({ ...user, userId: file.uploaderId }, file.sizeBytes);
 
     // Audit file deletion (FR-7.1)
     await AuditService.logAction({

@@ -5,7 +5,8 @@ import { validate } from '../middleware/validate.middleware.ts';
 import {
   createOrganizationSchema,
   updateOrganizationSchema,
-  updateUserQuotasSchema
+  updateUserQuotasSchema,
+  updateOrgLawyerSchema
 } from '../validators/organization.validator.ts';
 import { registerOrgLawyerSchema } from '../validators/auth.validator.ts';
 import { USER_ROLES } from '../config/constants.ts';
@@ -88,6 +89,7 @@ router.get(
 router.patch(
   '/organizations/lawyers/:userId',
   requireRoles(USER_ROLES.ORG_ADMIN),
+  validate(updateOrgLawyerSchema),
   OrganizationController.updateLawyer
 );
 

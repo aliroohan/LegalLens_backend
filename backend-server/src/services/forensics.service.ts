@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { moduleVerdict } from '../utils/forensicLabels.ts';
 import axios from 'axios';
 import FormData from 'form-data';
 import { ForensicResultModel, type IForensicResultDocument } from '../models/forensicResult.model.ts';
@@ -438,18 +439,23 @@ export class ForensicsService {
       subScore = flags.length === 0 ? 0 : Number(Math.min(1, flags.length * 0.25).toFixed(4));
     }
 
+    const finalScore = failed || inconclusive ? null : subScore;
+    const summary = moduleVerdict(finalScore, failed, inconclusive);
+
     const explanation =
       findings.length > 0
-        ? `${sourceName}: ${findings.join(' ')}`
-        : `${sourceName} completed with no written findings.`;
+        ? `${sourceName}: ${summary} ${findings.join(' ')}`
+        : `${sourceName}: ${summary}`;
 
     return {
       status: failed ? 'failed' : inconclusive ? 'not_applicable' : 'success',
-      subScore: failed || inconclusive ? null : subScore,
+      subScore: finalScore,
       explanation,
       heatmapBase64: typeof raw.visualization === 'string' && raw.visualization.length > 0 ? raw.visualization : null,
       details: {
         sourceName,
+        summary,
+        description: typeof raw.description === 'string' ? raw.description : undefined,
         inconclusive,
         findings,
         flags: raw.flags || [],
